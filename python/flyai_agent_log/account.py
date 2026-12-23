@@ -1,5 +1,5 @@
 """flyai_agent_log.account: Quantum Accounts on Robinhood Chain (QuantumAccount.sol + QuantumAccountFactory.sol), the
-same as the JavaScript package's account.js. A wallet of one's own where every transaction needs the owner's wallet
+same as the JavaScript package's account.js. A wallet of one's own where every ordinary transaction needs the owner's wallet
 (msg.sender) AND a post-quantum one-time signature over exactly the calls it runs. It holds ETH, any token and NFTs
 directly and runs any calls, batched, with one signature.
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import urllib.request
 
-from .vault import (CHAIN_ID, DEFAULT_DEADLINE_SECONDS, RPC, _address, _b32, _hex, _k, _uint, _unhex, key_hash, normalize,
-                    _is_legacy_version_revert, phrase_valid, sign, verify_key_hash)
+from .vault import (CHAIN_ID, DEFAULT_DEADLINE_SECONDS, RPC, JsonRpcError, _address, _b32, _hex, _k, _uint, _unhex, key_hash, normalize,
+                    _is_legacy_version_revert, _parse_quantum_version, phrase_valid, sign, verify_key_hash)
 
 FACTORY = "0x29eb567e01fA5b0b769a350a89ed1203dE552B99"   # QuantumAccountFactory on Robinhood Chain (deployed 2026-12-09)
 ACCOUNT_DOMAIN = "fly.ai QuantumAccount v1|"
@@ -146,7 +146,7 @@ class Accounts:
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             j = json.loads(r.read())
         if j.get("error"):
-            raise RuntimeError(f"{method}: {j['error'].get('message', j['error'])}")
+            raise JsonRpcError(method, j["error"])
         return j["result"]
 
     def _call(self, to: str, data: bytes) -> str:
@@ -247,4 +247,4 @@ class Accounts:
             if self.legacy_version and _is_legacy_version_revert(error):
                 return 1
             raise
-        return int(result, 16)
+        return _parse_quantum_version(result)

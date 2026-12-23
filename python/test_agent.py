@@ -65,6 +65,7 @@ check("record: backup message", record_backup_message(V["cases"][0]["address"], 
 check("record: the message signed as viem signs it", KeyWallet(V["cases"][0]["privateKey"]).sign_message(R["message"]) == R["signature"])
 
 from flyai_agent_log.account import Accounts, account_cancel_tx, account_key, account_key_context, calls_hash, execute_digest, execute_tx
+from flyai_agent_log.vault import JsonRpcError
 AV = json.loads((Path(__file__).parent.parent / "account-vectors.json").read_text())
 ac = [{"to": c["to"], "value": int(c["value"]), "data": c["data"]} for c in AV["calls"]]
 check("account: key context and keys", account_key_context(AV["account"], 0) == AV["ctx0"] and account_key(AV["phrase"], AV["account"], 0) == AV["key0"]
@@ -75,17 +76,24 @@ check("account: execute and cancel calldata", execute_tx(AV["account"], ac, int(
       and account_cancel_tx(AV["account"], int(AV["deadline"]), AV["sig"], AV["key1"])["data"] == AV["cancelData"])
 
 qa = Accounts()
-qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("eth_call: execution reverted"))
+qa._call = lambda *_: (_ for _ in ()).throw(JsonRpcError("eth_call", {"code": 3, "message": "execution reverted"}))
 try:
     qa.version(AV["account"])
     check("account version reverts fail closed by default", False)
 except RuntimeError:
     check("account version reverts fail closed by default", True)
 qa = Accounts(legacy_version=True)
-qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("eth_call: execution reverted"))
+qa._call = lambda *_: (_ for _ in ()).throw(JsonRpcError("eth_call", {"code": 3, "message": "execution reverted"}))
 check("explicit legacy account option enables v1 recovery", qa.version(AV["account"]) == 1)
-qa._call = lambda *_: "0x2"
+qa._call = lambda *_: "0x" + "0" * 63 + "2"
 check("account quantumVersion response is preserved", qa.version(AV["account"]) == 2)
+for malformed in ("0x2", "0x" + "0" * 64):
+    qa._call = lambda *_m, m=malformed: m
+    try:
+        qa.version(AV["account"])
+        check("account rejects malformed or zero quantumVersion", False)
+    except ValueError:
+        check("account rejects malformed or zero quantumVersion", True)
 qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
 try:
     qa.version(AV["account"])

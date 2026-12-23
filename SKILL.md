@@ -30,6 +30,7 @@ Both have the same commands and the same state files, so use whichever the proje
 
 For a verified legacy v1 contract without `quantumVersion()`, configure the agent with `legacyVersion: true` in
 JavaScript or `legacy_version=True` in Python. Leave this off by default; a reverted version read otherwise fails closed.
+The CLIs also accept `--legacy-version` for the same verified legacy opt-in.
 
 ## Account mode
 

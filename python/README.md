@@ -155,8 +155,9 @@ the validators' own check).
 
 ## Quantum Vault
 
-fly.ai's [Quantum Vault](https://flyaiworld.com/traderflies/quantum) holds tokens behind **two** keys: your wallet (it must
-send the call) and a custom Winternitz one-time signature over keccak256 from a 24-word phrase. This is a hash-based
+fly.ai's [Quantum Vault](https://flyaiworld.com/traderflies/quantum) protects ordinary withdrawals behind **two** keys: your wallet (it must
+send the call) and a custom Winternitz one-time signature over keccak256 from a 24-word phrase. Lost-phrase recovery is separate:
+the wallet owner can start a 30-day takeover with a new phrase, and a signature with the current phrase cancels it. This is a hash-based
 post-quantum construction related to the one-time signatures used within XMSS/LMS; it is not an XMSS or LMS
 implementation. Someone who breaks your wallet's ECDSA key still can't take anything out. Lost the phrase? Your
 wallet can install a new one after 30 days, and any signature with the old phrase cancels that.
@@ -201,6 +202,7 @@ Also: `approveTx`/`depositTx`, `prepareCancelRecovery` (anyone may send it), `pr
 
 Recovery fails closed if `quantumVersion()` reverts. For a verified legacy v1 contract without that getter, explicitly
 opt in with `legacy_version=True` when constructing `Vault`, `Accounts`, or `Agent`.
+The `vault` and `agent` CLIs accept `--legacy-version` for the same explicitly verified legacy deployment.
 
 Command line (prints each call for you to send; the phrase comes from `vault-phrase.txt` or `FLYAI_VAULT_PHRASE`, never
 from the command line):

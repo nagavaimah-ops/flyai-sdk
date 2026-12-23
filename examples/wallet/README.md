@@ -5,8 +5,10 @@ or other wallet needed. It is a test app: use small amounts. This does not make 
 or ordinary wallet authorization post-quantum.
 
 Your wallet is a **Quantum Account**: a contract of your own (`QuantumAccount.sol`) that holds ETH, any token and NFTs
-directly. Every transaction from it needs two keys: this browser's key AND a custom hash-based one-time signature from
+directly. Ordinary transactions need two keys: this browser's key AND a custom hash-based one-time signature from
 your 24 words. Someone who breaks the browser's key still can't authorize an account transaction on its own.
+Lost-phrase recovery is separate: the owner can start a 30-day takeover with a new phrase, and a signature with the
+current phrase cancels it.
 
 - **Account:** what the account holds, and which one-time key is next.
 - **Receive:** the account's address. It's known before the account exists (the factory deploys it at a CREATE2

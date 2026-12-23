@@ -1,7 +1,7 @@
 """flyai_agent_log.vault: fly.ai's Quantum Vault on Robinhood Chain from your own code (same as the JavaScript
 package's flyai-agent-log/vault, byte for byte).
 
-The vault holds tokens behind TWO keys: your wallet (it must send the call) AND a custom hash-based Winternitz
+For ordinary withdrawals, the vault requires TWO keys: your wallet (it must send the call) AND a custom hash-based Winternitz
 one-time signature over keccak256 from your 24-word phrase. It is related to one-time signatures used within XMSS/LMS,
 but is not an XMSS/LMS implementation. Someone who breaks your wallet's ECDSA key still can't take anything out.
 Same phrase, same keys as the vault page on fly.ai.
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import struct
 import urllib.request
 
@@ -259,8 +260,33 @@ def _words(data: str) -> list[bytes]:
     return [b[i:i + 32] for i in range(0, len(b), 32)]
 
 
+class JsonRpcError(RuntimeError):
+    def __init__(self, method: str, error):
+        message = error.get("message") if isinstance(error, dict) else str(error)
+        super().__init__(f"{method}: {message or error}")
+        self.method = method
+        self.error = error
+
+
 def _is_legacy_version_revert(error: Exception) -> bool:
-    return "execution reverted" in str(error).lower()
+    if not isinstance(error, JsonRpcError) or error.method != "eth_call":
+        return False
+    e = error.error
+    if not isinstance(e, dict):
+        return False
+    code = e.get("code")
+    message = str(e.get("message", "")).lower()
+    return code == 3 or (code == -32000 and ("execution reverted" in message or "revert" in message)) or (
+        code is None and ("execution reverted" in message or "revert" in message))
+
+
+def _parse_quantum_version(result) -> int:
+    if not isinstance(result, str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}", result):
+        raise ValueError("quantumVersion returned an invalid 32-byte ABI word")
+    version = int(result, 16)
+    if version <= 0 or version > (1 << 53) - 1:
+        raise ValueError("quantumVersion returned an invalid version")
+    return version
 
 
 class Vault:
@@ -276,7 +302,7 @@ class Vault:
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             j = json.loads(r.read())
         if j.get("error"):
-            raise RuntimeError(f"{method}: {j['error'].get('message', j['error'])}")
+            raise JsonRpcError(method, j["error"])
         return j["result"]
 
     def _call(self, data: str) -> str:
@@ -369,7 +395,7 @@ class Vault:
             if self.legacy_version and _is_legacy_version_revert(error):
                 return 1
             raise
-        return int(result, 16)
+        return _parse_quantum_version(result)
 
     def prepare_recovery(self, new_phrase_words: str, owner: str) -> dict:
         """Lost the phrase: the key of a NEW phrase, and the tx to send from the owner's wallet. On a v2 vault a finished

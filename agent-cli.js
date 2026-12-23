@@ -23,7 +23,7 @@
 //   log-key                                        the public key and agent-file entry for the log key
 //   submit   [--day YYYY-MM-DD]                    sign a day (default yesterday) over the wallet, send to validators
 //   tools                                          the tool definitions for an LLM agent (JSON)
-// Common: --state-dir .flyai-agent, --rpc <url>
+// Common: --state-dir .flyai-agent, --rpc <url>, --legacy-version (verified legacy v1 only)
 import { Agent, agentTools } from "./agent.js";
 import { agentFileEntry } from "./index.js";
 
@@ -40,6 +40,7 @@ export async function runAgent(argv) {
   const extra = {};
   if (opt["state-dir"]) extra.stateDir = opt["state-dir"];
   if (opt.rpc) extra.rpc = opt.rpc;
+  if (opt["legacy-version"]) extra.legacyVersion = true;
   const commands = {
     status: (a) => a.status(),
     setup: (a) => a.setupVault(),
