@@ -9,7 +9,7 @@
 //   cancel   --owner 0x… [--phrase-file …]                     cancel a pending recovery (anyone may send it)
 //   recover  --owner 0x… --new-phrase-file new.txt             lost the phrase: install a new one after 30 days
 //   finish   [--owner 0x…]                                     finish a recovery once its 30 days are over
-// Common: --rpc <url>, --vault <address>, --pending vault-pending.json.
+// Common: --rpc <url>, --vault <address>, --pending vault-pending.json, --legacy-version (verified legacy v1 only).
 // Every command PRINTS a call { to, data, value } for you to send from the owner's wallet (cast, viem, ethers, a
 // hardware wallet): this tool never sees your wallet's private key. The phrase comes from a file or the
 // FLYAI_VAULT_PHRASE environment variable, never from the command line (shell history).
@@ -35,7 +35,7 @@ export async function runVault(argv) {
   const need = (k) => (opt[k] === undefined || opt[k] === true ? die(`--${k} is needed`) : opt[k]);
   const addr = (k) => { const a = need(k); if (!/^0x[0-9a-fA-F]{40}$/.test(a)) die(`--${k} is an address`); return a; };
   const vaultAddr = opt.vault ?? VAULT;
-  const v = new Vault({ rpc: opt.rpc ?? RPC, vault: vaultAddr, chainId: CHAIN_ID });
+  const v = new Vault({ rpc: opt.rpc ?? RPC, vault: vaultAddr, chainId: CHAIN_ID, legacyVersion: opt["legacy-version"] === true });
   const phraseFile = (k = "phrase-file", fallback = "vault-phrase.txt") => opt[k] ?? fallback;
   const phrase = (k = "phrase-file") => {
     if (k === "phrase-file" && process.env.FLYAI_VAULT_PHRASE) return process.env.FLYAI_VAULT_PHRASE;

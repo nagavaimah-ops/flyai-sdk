@@ -1,6 +1,6 @@
 /**
  * flyai-agent-log/account: Quantum Accounts on Robinhood Chain (QuantumAccount.sol + QuantumAccountFactory.sol). A
- * wallet of one's own where every transaction needs the owner's wallet (msg.sender) AND a post-quantum one-time
+ * wallet of one's own where every ordinary transaction needs the owner's wallet (msg.sender) AND a post-quantum one-time
  * signature over exactly the calls it runs. It holds ETH, any token and NFTs directly, and runs any calls (payments,
  * swaps, NFT transfers), batched, with one signature.
  *
@@ -16,7 +16,7 @@
  * valid signature always burns its key on chain, even if its calls fail or it arrives after its deadline.
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { CHAIN_ID, RPC, DEFAULT_DEADLINE_SECONDS, keyHash, normalize, phraseValid, sign, verifyKeyHash } from "./vault.js";
+import { CHAIN_ID, RPC, DEFAULT_DEADLINE_SECONDS, JsonRpcError, isLegacyVersionRevert, keyHash, normalize, phraseValid, sign, verifyKeyHash } from "./vault.js";
 
 /** QuantumAccountFactory on Robinhood Chain (deployed 2026-12-09; accounts are BeaconProxies, upgradable only through the 30-day timelock). */
 export const FACTORY = "0x29eb567e01fA5b0b769a350a89ed1203dE552B99";
@@ -45,6 +45,12 @@ function b32(h) { const b = unhex(h); if (b.length !== 32) throw new Error(`not 
 const selector = (sig) => k(utf8(sig)).slice(0, 4);
 const pad32 = (b) => cat(b, new Uint8Array((32 - (b.length % 32)) % 32));
 const words = (data) => { const b = unhex(data); const out = []; for (let i = 0; i < b.length; i += 32) out.push(b.slice(i, i + 32)); return out; };
+const parseQuantumVersion = (result) => {
+  if (typeof result !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(result)) throw new Error("quantumVersion returned an invalid 32-byte ABI word");
+  const n = BigInt(result);
+  if (n <= 0n || n > (1n << 53n) - 1n) throw new Error("quantumVersion returned an invalid version");
+  return Number(n);
+};
 
 /** The 32-byte secret every account key comes from (same words as the vault, another domain). */
 export function accountSeed(phrase) {
@@ -105,15 +111,17 @@ export const call = {
 
 /** Reads Quantum Accounts and prepares signed calls. */
 export class Accounts {
-  constructor({ rpc = RPC, factory = FACTORY, chainId = CHAIN_ID } = {}) {
+  constructor({ rpc = RPC, factory = FACTORY, chainId = CHAIN_ID, legacyVersion = false } = {}) {
     if (!factory) throw new Error("no Quantum Account factory on this chain yet: pass `factory`");
-    Object.assign(this, { rpc, factory, chainId });
+    if (typeof legacyVersion !== "boolean") throw new TypeError("legacyVersion must be a boolean");
+    Object.assign(this, { rpc, factory, chainId, legacyVersion });
   }
   async #rpc(method, params) {
     const res = await fetch(this.rpc, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    if (res.ok === false) throw new Error(`RPC HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""}`);
     const j = await res.json();
-    if (j.error) throw new Error(`${method}: ${j.error.message ?? JSON.stringify(j.error)}`);
+    if (j.error) throw new JsonRpcError(method, j.error);
     return j.result;
   }
   #call(to, data) { return this.#rpc("eth_call", [{ to, data: typeof data === "string" ? data : hex(data) }, "latest"]); }
@@ -180,9 +188,15 @@ export class Accounts {
     const sig = this.#signed(account, s, seed, digest, await this.remoteCancelDigest(account, { deadline: dl, nextKey }));
     return { kind: "cancelRecovery", owner, account, index: s.index, key: s.key, digest, deadline: dl, nextKey, tx: accountCancelTx(account, { deadline: dl, sig, nextKey }) };
   }
-  /** The account's quantumVersion() (1 if it has none). 2 = skipExecute, and recovery moves to the next index. */
+  /** The account's quantumVersion(). Legacy v1 fallback requires legacyVersion: true. */
   async version(account) {
-    try { return Number(BigInt(await this.#call(account, selector("quantumVersion()")))); } catch { return 1; }
+    let result;
+    try { result = await this.#call(account, selector("quantumVersion()")); }
+    catch (error) {
+      if (this.legacyVersion && isLegacyVersionRevert(error)) return 1;
+      throw error;
+    }
+    return parseQuantumVersion(result);
   }
   /** Lost the phrase: a key of a NEW phrase, and the call to start a 30-day recovery from the owner's wallet. On a v2
    *  account a finished recovery moves to the next index (0.14.6, ERC-8499 review), so the key is for index + 1. */

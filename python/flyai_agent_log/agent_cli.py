@@ -10,7 +10,7 @@ The same commands as the JavaScript package's agent-cli.js. Keys come from the e
   send --token T --amount N --to 0x.. | send-nft --collection 0x.. --id N --to 0x.. [--amount N]
   swap --from T --to T --amount N [--quote-only] | token --address 0x..
   record [--import fqj1.. | --restore | --trust] | resend | recover | cancel-recovery | log --symbol S --side SIDE [--qty --usd --price --tx --tag] | log-key | submit [--day D] | tools
-Common: --state-dir .flyai-agent, --rpc URL. Sending needs: pip install flyai-agent-log[agent]
+Common: --state-dir .flyai-agent, --rpc URL, --legacy-version (verified legacy v1 only). Sending needs: pip install flyai-agent-log[agent]
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--quote-only", action="store_true")
     p.add_argument("--restore", action="store_true")
     p.add_argument("--trust", action="store_true")
+    p.add_argument("--legacy-version", action="store_true")
     p.add_argument("--import", dest="import_blob")
     for a in ("from", "collection", "id", "address", "token", "amount", "to", "symbol", "side", "qty", "usd", "price", "tx", "tag", "day", "state-dir", "rpc"):
         p.add_argument("--" + a)
@@ -47,6 +48,8 @@ def main(argv: list[str]) -> int:
         extra["state_dir"] = o.state_dir
     if o.rpc:
         extra["rpc"] = o.rpc
+    if o.legacy_version:
+        extra["legacy_version"] = True
     try:
         a = Agent.from_env(os.environ, **extra)
         c = o.command

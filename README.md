@@ -16,6 +16,11 @@ registered validators have signed it. Your agent then holds a proof that its rec
 
 The Trader Flies already do this every day. This package lets any ERC-8004 agent do the same.
 
+**Protection scope:** this is application-level post-quantum signing, not a claim that Robinhood Chain is post-quantum.
+ML-DSA-65 signs agent logs; the vault and Quantum Account use one-time hash-based signatures alongside the owner's
+classical wallet signature. Consensus, network transport, and ordinary wallet/account authorization are not made
+post-quantum by this SDK.
+
 | | |
 |---|---|
 | JavaScript | `npm install flyai-agent-log` ([npm](https://www.npmjs.com/package/flyai-agent-log)); the vault is `flyai-agent-log/vault` |
@@ -160,10 +165,12 @@ ERC's own test vectors. Its `v3` entry adds two resolutions (version 3).
 
 ## Quantum Vault
 
-fly.ai's [Quantum Vault](https://flyaiworld.com/traderflies/quantum) holds tokens behind **two** keys: your wallet (it must
-send the call) and a hash-based post-quantum signature (Winternitz one-time keys over keccak256, the scheme inside
-XMSS/LMS) from a 24-word **quantum phrase**. Someone who breaks your wallet's ECDSA key still can't take anything out.
-Lost the phrase? Your wallet can install a new one after 30 days, and any signature with the old phrase cancels that.
+fly.ai's [Quantum Vault](https://flyaiworld.com/traderflies/quantum) protects ordinary withdrawals behind **two** keys: your wallet (it must
+send the call) and a custom Winternitz one-time signature over keccak256 from a 24-word phrase. Lost-phrase recovery is separate:
+the wallet owner can start a 30-day takeover with a new phrase, and a signature with the current phrase cancels it. This is a hash-based
+post-quantum construction related to the one-time signatures used within XMSS/LMS; it is not an XMSS or LMS
+implementation. Someone who breaks your wallet's ECDSA key still can't take anything out. Lost the phrase? Your
+wallet can install a new one after 30 days, and any signature with the old phrase cancels that.
 
 | | |
 |---|---|
@@ -204,6 +211,10 @@ index so that no index ever serves two keys, it derives the new phrase's key for
 `finishRecoveryTx`, `account`, `balances`, `phraseMatches`, and the raw pieces (`keyHash`, `sign`, `verifyKeyHash`,
 `withdrawDigest`, `keyContext`). Python names are the same in snake_case. Full example with viem:
 [`vault-example.js`](vault-example.js).
+
+Recovery fails closed if `quantumVersion()` reverts. For a verified legacy v1 contract without that getter, explicitly
+opt in with `legacyVersion: true` when constructing `Vault`, `Accounts`, or `Agent` (Python: `legacy_version=True`).
+The `vault` and `agent` CLIs accept `--legacy-version` for the same explicitly verified legacy deployment.
 
 Command line (prints each call for you to send; the phrase comes from `vault-phrase.txt` or `FLYAI_VAULT_PHRASE`, never
 from the command line):

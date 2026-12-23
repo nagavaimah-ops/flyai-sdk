@@ -1,5 +1,5 @@
 """flyai_agent_log.account: Quantum Accounts on Robinhood Chain (QuantumAccount.sol + QuantumAccountFactory.sol), the
-same as the JavaScript package's account.js. A wallet of one's own where every transaction needs the owner's wallet
+same as the JavaScript package's account.js. A wallet of one's own where every ordinary transaction needs the owner's wallet
 (msg.sender) AND a post-quantum one-time signature over exactly the calls it runs. It holds ETH, any token and NFTs
 directly and runs any calls, batched, with one signature.
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import urllib.request
 
-from .vault import (CHAIN_ID, DEFAULT_DEADLINE_SECONDS, RPC, _address, _b32, _hex, _k, _uint, _unhex, key_hash, normalize,
-                    phrase_valid, sign, verify_key_hash)
+from .vault import (CHAIN_ID, DEFAULT_DEADLINE_SECONDS, RPC, JsonRpcError, _address, _b32, _hex, _k, _uint, _unhex, key_hash, normalize,
+                    _is_legacy_version_revert, _parse_quantum_version, phrase_valid, sign, verify_key_hash)
 
 FACTORY = "0x29eb567e01fA5b0b769a350a89ed1203dE552B99"   # QuantumAccountFactory on Robinhood Chain (deployed 2026-12-09)
 ACCOUNT_DOMAIN = "fly.ai QuantumAccount v1|"
@@ -132,10 +132,13 @@ class call:
 class Accounts:
     """Reads Quantum Accounts and prepares signed calls."""
 
-    def __init__(self, rpc: str = RPC, factory: str | None = FACTORY, chain_id: int = CHAIN_ID, timeout: float = 30):
+    def __init__(self, rpc: str = RPC, factory: str | None = FACTORY, chain_id: int = CHAIN_ID, timeout: float = 30,
+                 legacy_version: bool = False):
         if not factory:
             raise ValueError("no Quantum Account factory on this chain yet: pass `factory`")
-        self.rpc, self.factory, self.chain_id, self.timeout = rpc, factory, chain_id, timeout
+        if type(legacy_version) is not bool:
+            raise TypeError("legacy_version must be a bool")
+        self.rpc, self.factory, self.chain_id, self.timeout, self.legacy_version = rpc, factory, chain_id, timeout, legacy_version
 
     def _rpc(self, method: str, params: list):
         req = urllib.request.Request(self.rpc, method="POST", headers={"content-type": "application/json", "user-agent": "flyai-agent-log"},
@@ -143,7 +146,7 @@ class Accounts:
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             j = json.loads(r.read())
         if j.get("error"):
-            raise RuntimeError(f"{method}: {j['error'].get('message', j['error'])}")
+            raise JsonRpcError(method, j["error"])
         return j["result"]
 
     def _call(self, to: str, data: bytes) -> str:
@@ -237,8 +240,11 @@ class Accounts:
                 "tx": start_account_recovery_tx(account, key)}
 
     def version(self, account: str) -> int:
-        """The account's quantumVersion() (1 if it has none). 2 = skipExecute, and recovery moves to the next index."""
+        """The account's quantumVersion(); legacy v1 fallback requires legacy_version=True."""
         try:
-            return int(self._call(account, _sel("quantumVersion()")), 16)
-        except Exception:
-            return 1
+            result = self._call(account, _sel("quantumVersion()"))
+        except Exception as error:
+            if self.legacy_version and _is_legacy_version_revert(error):
+                return 1
+            raise
+        return _parse_quantum_version(result)

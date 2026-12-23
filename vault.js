@@ -1,10 +1,11 @@
 /**
  * flyai-agent-log/vault: fly.ai's Quantum Vault on Robinhood Chain from your own code.
  *
- * The vault holds tokens behind TWO keys: your wallet (it must send the call) AND a post-quantum one-time signature
- * (Winternitz over keccak256, the scheme inside XMSS/LMS) from your 24-word quantum phrase. Someone who breaks your
- * wallet's ECDSA key still can't take anything out. Same phrase, same keys as the vault page on fly.ai, so a phrase
- * made here works there and the other way round.
+ * For ordinary withdrawals, the vault requires TWO keys: your wallet (it must send the call) AND a custom hash-based Winternitz
+ * one-time signature over keccak256 from your 24-word phrase. It is related to one-time signatures used within
+ * XMSS/LMS, but is not an XMSS/LMS implementation. Someone who breaks your wallet's ECDSA key still can't take
+ * anything out. Same phrase, same keys as the vault page on fly.ai, so a phrase made here works there and the other
+ * way round.
  *
  *   phrase   = newPhrase()                              24 words: keep them secret, they ARE the post-quantum key
  *   tx       = setupTx(phrase, owner)                   once, sent from the owner's wallet
@@ -186,15 +187,39 @@ export const cancelRecoveryTx = ({ owner, deadline, sig, nextKey }, { vault = VA
 
 const words = (data) => { const b = unhex(data); const out = []; for (let i = 0; i < b.length; i += 32) out.push(b.slice(i, i + 32)); return out; };
 const big = (w) => BigInt(hex(w));
+export class JsonRpcError extends Error {
+  constructor(method, error) {
+    super(`${method}: ${error?.message ?? JSON.stringify(error)}`);
+    this.name = "JsonRpcError";
+    this.method = method;
+    this.error = error;
+  }
+}
+export const isLegacyVersionRevert = (error) =>
+  error instanceof JsonRpcError
+  && error.method === "eth_call"
+  && (error.error?.code === 3
+    || (error.error?.code === -32000 && /execution reverted|revert/i.test(error.error?.message ?? ""))
+    || (!error.error?.code && /execution reverted|revert/i.test(error.error?.message ?? "")));
+const parseQuantumVersion = (result) => {
+  if (typeof result !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(result)) throw new Error("quantumVersion returned an invalid 32-byte ABI word");
+  const n = BigInt(result);
+  if (n <= 0n || n > (1n << 53n) - 1n) throw new Error("quantumVersion returned an invalid version");
+  return Number(n);
+};
 
 export class Vault {
-  constructor({ rpc = RPC, vault = VAULT, chainId = CHAIN_ID } = {}) { Object.assign(this, { rpc, vault, chainId }); }
+  constructor({ rpc = RPC, vault = VAULT, chainId = CHAIN_ID, legacyVersion = false } = {}) {
+    if (typeof legacyVersion !== "boolean") throw new TypeError("legacyVersion must be a boolean");
+    Object.assign(this, { rpc, vault, chainId, legacyVersion });
+  }
   get #opts() { return { vault: this.vault, chainId: this.chainId }; }
   async #rpc(method, params) {
     const res = await fetch(this.rpc, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    if (res.ok === false) throw new Error(`RPC HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""}`);
     const j = await res.json();
-    if (j.error) throw new Error(`${method}: ${j.error.message ?? JSON.stringify(j.error)}`);
+    if (j.error) throw new JsonRpcError(method, j.error);
     return j.result;
   }
   #call(data) { return this.#rpc("eth_call", [{ to: this.vault, data }, "latest"]); }
@@ -262,9 +287,15 @@ export class Vault {
     const sig = await this.#signed(a, seed, owner, digest, await this.remoteCancelDigest({ owner, deadline: dl, nextKey }));
     return { kind: "cancelRecovery", owner, index: a.index, key: a.key, digest, deadline: dl, nextKey, tx: cancelRecoveryTx({ owner, deadline: dl, sig, nextKey }, this.#opts) };
   }
-  /** The contract's quantumVersion() (1 if it has none). 2 = skipWithdraw, and recovery moves to the next index. */
+  /** The contract's quantumVersion(). Legacy v1 fallback requires legacyVersion: true. */
   async version() {
-    try { return Number(big(words(await this.#call(call("quantumVersion()", [])))[0])); } catch { return 1; }
+    let result;
+    try { result = await this.#call(call("quantumVersion()", [])); }
+    catch (error) {
+      if (this.legacyVersion && isLegacyVersionRevert(error)) return 1;
+      throw error;
+    }
+    return parseQuantumVersion(result);
   }
   /** Lost the phrase: the key of a NEW phrase, and the tx to send from the owner's wallet. On a v2 vault a finished
    *  recovery moves to the next index (0.14.6, ERC-8499 review: no index serves two keys), so the key is for index + 1. */

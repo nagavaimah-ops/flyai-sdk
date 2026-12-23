@@ -10,7 +10,7 @@
   cancel   --owner 0x... [--phrase-file ...]                cancel a pending recovery (anyone may send it)
   recover  --owner 0x... --new-phrase-file new.txt          lost the phrase: install a new one after 30 days
   finish                                                    finish a recovery once its 30 days are over
-Common: --rpc URL, --vault ADDRESS, --pending vault-pending.json.
+Common: --rpc URL, --vault ADDRESS, --pending vault-pending.json, --legacy-version (verified legacy v1 only).
 Every command PRINTS a call {to, data, value} to send from the owner's wallet (cast, web3.py, a hardware wallet): this
 tool never sees your wallet's private key. The phrase comes from a file or FLYAI_VAULT_PHRASE, never the command line.
 withdraw and cancel sign with a ONE-TIME key: the signed call is kept in --pending and printed again (never re-signed)
@@ -44,10 +44,11 @@ def main(argv: list[str]) -> int:
         p.add_argument("--" + o)
     p.add_argument("--all", action="store_true")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--legacy-version", action="store_true")
     p.add_argument("--resign-expired", action="store_true")
     a = p.parse_args(argv)
     vault_addr = a.vault or VAULT
-    v = Vault(rpc=a.rpc or RPC, vault=vault_addr, chain_id=CHAIN_ID)
+    v = Vault(rpc=a.rpc or RPC, vault=vault_addr, chain_id=CHAIN_ID, legacy_version=a.legacy_version)
     pending_file = a.pending or "vault-pending.json"
 
     def need(name):
