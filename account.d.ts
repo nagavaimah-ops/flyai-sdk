@@ -25,12 +25,14 @@ export declare const call: {
 export interface AccountState { exists: boolean; owner: string | null; key: Hex; index: bigint; recoveryAt: number; recoveryKey: Hex }
 export interface PreparedAccountCall { kind: "execute" | "cancelRecovery"; owner: string; account: string; index: bigint; key: Hex; digest: Hex; deadline: bigint; nextKey: Hex; tx: Tx }
 export declare class Accounts {
-  constructor(opts?: { rpc?: string; factory?: string; chainId?: number });
+  constructor(opts?: { rpc?: string; factory?: string; chainId?: number; legacyVersion?: boolean });
   /** The account of `owner`, whether or not it exists yet (CREATE2). */
   accountOf(owner: string): Promise<string>;
   exists(account: string): Promise<boolean>;
   state(account: string): Promise<AccountState>;
   now(): Promise<bigint>;
+  /** Read quantumVersion(); legacy v1 fallback is available only with legacyVersion: true. */
+  version(account: string): Promise<number>;
   createTx(phrase: string, owner: string): Promise<{ account: string; tx: Tx }>;
   phraseMatches(phrase: string, owner: string): Promise<boolean>;
   /** Signs with the account's CURRENT one-time key: keep the result and resend it; never prepare other calls for the same index. */

@@ -25,6 +25,10 @@ check("checksum (EIP-55 example)", checksum("0x5aaeb6053f3e94c9b9a09f33669435e7e
 
 const agent = new Agent({ privateKey: V.cases[0].privateKey, stateDir: ".test-agent-state" });
 check("Agent address from the key", agent.address === V.cases[0].address);
+check("Agent forwards legacyVersion to its vault", agent.vault.legacyVersion === false
+  && new Agent({ privateKey: V.cases[0].privateKey, legacyVersion: true, stateDir: ".test-agent-state" }).vault.legacyVersion === true);
+check("Agent forwards legacyVersion to its account", new Agent({ privateKey: V.cases[0].privateKey, legacyVersion: true,
+  account: { factory: "0x00000000000000000000000000000000000000f7" }, store: agent.store }).accounts.legacyVersion === true);
 let threw = false; try { new Agent({}); } catch { threw = true; }
 check("Agent without a key or wallet throws", threw);
 check("token names", agent.token("flyai") === "0x0088CE7905025c4B5ea1d49aB6179B6aaADB3B9C" && agent.token("ETH") === "0x0000000000000000000000000000000000000000");
@@ -45,7 +49,7 @@ check("record: backup message", recordBackupMessage(V.cases[0].address, R.blob, 
 check("record: the message signed as viem signs it", signMessage(R.message, V.cases[0].privateKey) === R.signature);
 
 // Quantum Account encoding (account-vectors.json; QuantumAccount.t.sol checks the same file against Solidity)
-const { accountKey, accountKeyContext, callsHash, executeDigest, executeTx, accountCancelTx } = await import("./account.js");
+const { Accounts, accountKey, accountKeyContext, callsHash, executeDigest, executeTx, accountCancelTx } = await import("./account.js");
 const A = JSON.parse(readFileSync(new URL("./account-vectors.json", import.meta.url), "utf8"));
 const ac = A.calls.map((c) => ({ ...c, value: BigInt(c.value) }));
 check("account: key context and keys", accountKeyContext(A.account, 0) === A.ctx0 && accountKey(A.phrase, A.account, 0) === A.key0 && accountKey(A.phrase, A.account, 1) === A.key1);
@@ -53,6 +57,25 @@ check("account: calls hash", callsHash(ac) === A.callsHash);
 check("account: execute digest", executeDigest({ account: A.account, index: 0, key: A.key0, calls: ac, deadline: BigInt(A.deadline), nextKey: A.key1 }) === A.digest);
 check("account: execute and cancel calldata", executeTx(A.account, { calls: ac, deadline: BigInt(A.deadline), sig: A.sig, nextKey: A.key1 }).data === A.executeData
   && accountCancelTx(A.account, { deadline: BigInt(A.deadline), sig: A.sig, nextKey: A.key1 }).data === A.cancelData);
+{
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({ json: async () => ({ error: { message: "execution reverted" } }) });
+    let failedClosed = false;
+    try { await new Accounts().version(A.account); } catch { failedClosed = true; }
+    check("account version reverts fail closed by default", failedClosed);
+    check("explicit legacy account option enables v1 recovery", await new Accounts({ legacyVersion: true }).version(A.account) === 1);
+    globalThis.fetch = async () => ({ json: async () => ({ result: "0x" + "0".repeat(63) + "2" }) });
+    check("account quantumVersion response is preserved", await new Accounts().version(A.account) === 2);
+    globalThis.fetch = async () => { throw new Error("RPC unavailable"); };
+    let rejected = false;
+    try { await new Accounts().version(A.account); } catch (e) { rejected = e.message === "RPC unavailable"; }
+    check("account RPC failures do not silently select v1 recovery", rejected);
+    rejected = false;
+    try { await new Accounts({ legacyVersion: true }).version(A.account); } catch (e) { rejected = e.message === "RPC unavailable"; }
+    check("legacy opt-in does not mask account RPC failures", rejected);
+  } finally { globalThis.fetch = originalFetch; }
+}
 
 {
   // 0.11.0 fail closed: a restored record lets a device send a signed call it brings again, never sign a new one

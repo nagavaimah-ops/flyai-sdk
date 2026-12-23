@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { runVault } from "./vault-cli.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import {
-  LEN, TOKENS, cancelDigest, digits, keyContext, keyHash, newPhrase, phraseKey, phraseValid, seedOf, setupTx, sign,
+  LEN, TOKENS, Vault, cancelDigest, digits, keyContext, keyHash, newPhrase, phraseKey, phraseValid, seedOf, setupTx, sign,
   verifyKeyHash, withdrawDigest, withdrawTx,
 } from "./vault.js";
 
@@ -50,6 +50,25 @@ const p = newPhrase();
 check("newPhrase makes 24 valid words", p.split(" ").length === 24 && phraseValid(p));
 check("a changed word fails the checksum", !phraseValid(p.split(" ").map((x, i) => (i === 0 ? (x === "abandon" ? "ability" : "abandon") : x)).join(" ")));
 check("case and spaces don't matter", phraseValid("  " + p.toUpperCase().replace(/ /g, "   ") + " "));
+{
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({ json: async () => ({ error: { message: "execution reverted" } }) });
+    let failedClosed = false;
+    try { await new Vault().version(); } catch { failedClosed = true; }
+    check("vault version reverts fail closed by default", failedClosed);
+    check("explicit legacy vault option enables v1 recovery", await new Vault({ legacyVersion: true }).version() === 1);
+    globalThis.fetch = async () => ({ json: async () => ({ result: "0x" + "0".repeat(63) + "2" }) });
+    check("vault quantumVersion response is preserved", await new Vault().version() === 2);
+    globalThis.fetch = async () => { throw new Error("RPC unavailable"); };
+    let rejected = false;
+    try { await new Vault().version(); } catch (e) { rejected = e.message === "RPC unavailable"; }
+    check("vault RPC failures do not silently select v1 recovery", rejected);
+    rejected = false;
+    try { await new Vault({ legacyVersion: true }).version(); } catch (e) { rejected = e.message === "RPC unavailable"; }
+    check("legacy opt-in does not mask vault RPC failures", rejected);
+  } finally { globalThis.fetch = originalFetch; }
+}
 // the CLI refuses an amount it can't read exactly, instead of a different amount (1.2.3 read as 1, a bare --raw as 1 wei)
 check("vault CLI refuses --amount 1.2.3", (await runVault(["deposit", "--token", "FLYAI", "--amount", "1.2.3"])) === 2);
 check("vault CLI refuses --amount .", (await runVault(["deposit", "--token", "FLYAI", "--amount", "."])) === 2);

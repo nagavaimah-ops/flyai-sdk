@@ -42,6 +42,10 @@ check("checksum (EIP-55 example)", checksum("0x5aaeb6053f3e94c9b9a09f33669435e7e
 with tempfile.TemporaryDirectory() as d:
     a = Agent(private_key=V["cases"][0]["privateKey"], state_dir=d)
     check("Agent address from the key", a.address == V["cases"][0]["address"])
+    check("Agent forwards legacy_version to its vault", not a.vault.legacy_version
+          and Agent(private_key=V["cases"][0]["privateKey"], state_dir=d, legacy_version=True).vault.legacy_version)
+    check("Agent forwards legacy_version to its account", Agent(private_key=V["cases"][0]["privateKey"], state_dir=d,
+          account={"factory": "0x00000000000000000000000000000000000000f7"}, legacy_version=True).accounts.legacy_version)
     check("Agent without a key or wallet raises", raises(lambda: Agent()))
     check("token names", a.token("flyai") == "0x0088CE7905025c4B5ea1d49aB6179B6aaADB3B9C")
     check("amounts in token units", a.units(a.token("USDG"), "1.5") == 1_500_000 and a.units(a.token("FLYAI"), "2") == 2 * 10**18)
@@ -60,7 +64,7 @@ check("record: other words can't open it", raises(lambda: open_record(R["blob"],
 check("record: backup message", record_backup_message(V["cases"][0]["address"], R["blob"], R["ts"]) == R["message"])
 check("record: the message signed as viem signs it", KeyWallet(V["cases"][0]["privateKey"]).sign_message(R["message"]) == R["signature"])
 
-from flyai_agent_log.account import account_cancel_tx, account_key, account_key_context, calls_hash, execute_digest, execute_tx
+from flyai_agent_log.account import Accounts, account_cancel_tx, account_key, account_key_context, calls_hash, execute_digest, execute_tx
 AV = json.loads((Path(__file__).parent.parent / "account-vectors.json").read_text())
 ac = [{"to": c["to"], "value": int(c["value"]), "data": c["data"]} for c in AV["calls"]]
 check("account: key context and keys", account_key_context(AV["account"], 0) == AV["ctx0"] and account_key(AV["phrase"], AV["account"], 0) == AV["key0"]
@@ -69,6 +73,32 @@ check("account: calls hash", calls_hash(ac) == AV["callsHash"])
 check("account: execute digest", execute_digest(AV["account"], 0, AV["key0"], ac, int(AV["deadline"]), AV["key1"]) == AV["digest"])
 check("account: execute and cancel calldata", execute_tx(AV["account"], ac, int(AV["deadline"]), AV["sig"], AV["key1"])["data"] == AV["executeData"]
       and account_cancel_tx(AV["account"], int(AV["deadline"]), AV["sig"], AV["key1"])["data"] == AV["cancelData"])
+
+qa = Accounts()
+qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("eth_call: execution reverted"))
+try:
+    qa.version(AV["account"])
+    check("account version reverts fail closed by default", False)
+except RuntimeError:
+    check("account version reverts fail closed by default", True)
+qa = Accounts(legacy_version=True)
+qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("eth_call: execution reverted"))
+check("explicit legacy account option enables v1 recovery", qa.version(AV["account"]) == 1)
+qa._call = lambda *_: "0x2"
+check("account quantumVersion response is preserved", qa.version(AV["account"]) == 2)
+qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
+try:
+    qa.version(AV["account"])
+    check("account RPC failures do not silently select v1 recovery", False)
+except RuntimeError as error:
+    check("account RPC failures do not silently select v1 recovery", str(error) == "RPC unavailable")
+qa = Accounts(legacy_version=True)
+qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
+try:
+    qa.version(AV["account"])
+    check("legacy opt-in does not mask account RPC failures", False)
+except RuntimeError as error:
+    check("legacy opt-in does not mask account RPC failures", str(error) == "RPC unavailable")
 
 # 0.11.0 fail closed: a restored record lets a device send a signed call it brings again, never sign a new one
 import tempfile

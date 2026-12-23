@@ -7,7 +7,7 @@ import sys
 from Crypto.Hash import keccak
 
 from flyai_agent_log.vault import (LEN, TOKENS, cancel_digest, digits, key_context, key_hash, new_phrase, phrase_key,
-                                   phrase_valid, seed_of, setup_tx, sign, verify_key_hash, withdraw_digest, withdraw_tx)
+                                   phrase_valid, seed_of, setup_tx, sign, verify_key_hash, withdraw_digest, withdraw_tx, Vault)
 
 failed = 0
 
@@ -61,5 +61,32 @@ words = p.split()
 words[0] = "ability" if words[0] == "abandon" else "abandon"
 check("a changed word fails the checksum", not phrase_valid(" ".join(words)))
 check("case and spaces don't matter", phrase_valid("  " + p.upper().replace(" ", "   ") + " "))
+
+v = Vault()
+v._call = lambda _: (_ for _ in ()).throw(RuntimeError("eth_call: execution reverted"))
+try:
+    v.version()
+    check("vault version reverts fail closed by default", False)
+except RuntimeError:
+    check("vault version reverts fail closed by default", True)
+v = Vault(legacy_version=True)
+v._call = lambda _: (_ for _ in ()).throw(RuntimeError("eth_call: execution reverted"))
+check("explicit legacy vault option enables v1 recovery", v.version() == 1)
+v._call = lambda _: "0x2"
+check("vault quantumVersion response is preserved", v.version() == 2)
+v._call = lambda _: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
+try:
+    v.version()
+    check("vault RPC failures do not silently select v1 recovery", False)
+except RuntimeError as error:
+    check("vault RPC failures do not silently select v1 recovery", str(error) == "RPC unavailable")
+v = Vault(legacy_version=True)
+v._call = lambda _: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
+try:
+    v.version()
+    check("legacy opt-in does not mask vault RPC failures", False)
+except RuntimeError as error:
+    check("legacy opt-in does not mask vault RPC failures", str(error) == "RPC unavailable")
+
 print(f"{failed} FAILED" if failed else "all ok")
 sys.exit(1 if failed else 0)

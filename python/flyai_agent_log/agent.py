@@ -295,21 +295,25 @@ class _AccountBackend:
 class Agent:
     def __init__(self, private_key: str | None = None, wallet=None, phrase: str | None = None, log_seed: str | None = None,
                  agent_id: int | None = None, state_dir: str = ".flyai-agent", rpc: str = RPC, vault: str = VAULT,
-                 chain_id: int = CHAIN_ID, server: str = SERVER, relay: str = RELAY, backup=None, account=None, freshness=None):
+                 chain_id: int = CHAIN_ID, server: str = SERVER, relay: str = RELAY, backup=None, account=None, freshness=None,
+                 legacy_version: bool = False):
         self.wallet = wallet or (KeyWallet(private_key, rpc, chain_id) if private_key else None)
         if not self.wallet or not getattr(self.wallet, "address", None) or not hasattr(self.wallet, "send_transaction"):
             raise ValueError("give private_key, or a wallet with address and send_transaction")
         self.address = checksum(self.wallet.address)
-        self._opts = dict(rpc=rpc, vault=vault, chain_id=chain_id, server=server, relay=relay, state_dir=state_dir)
+        if type(legacy_version) is not bool:
+            raise TypeError("legacy_version must be a bool")
+        self._opts = dict(rpc=rpc, vault=vault, chain_id=chain_id, server=server, relay=relay, state_dir=state_dir,
+                          legacy_version=legacy_version)
         self._rpc_plain = Vault(rpc=rpc, vault=vault, chain_id=chain_id)._rpc
         # account mode (account={"factory": ...}): the agent's assets live in its own Quantum Account, not the shared vault
         self.mode = "account" if account else "vault"
         if account:
             factory = account.get("factory") if isinstance(account, dict) else account
-            self.accounts = Accounts(rpc=rpc, factory=factory, chain_id=chain_id)
+            self.accounts = Accounts(rpc=rpc, factory=factory, chain_id=chain_id, legacy_version=legacy_version)
             self.vault = _AccountBackend(self.accounts, self.address, self._rpc_plain)
         else:
-            self.vault = Vault(rpc=rpc, vault=vault, chain_id=chain_id)
+            self.vault = Vault(rpc=rpc, vault=vault, chain_id=chain_id, legacy_version=legacy_version)
         self.state_dir = Path(state_dir)
         # reserve-then-sign (0.12.0, optional): freshness from the chain instead of this device's own memory
         self.freshness = None

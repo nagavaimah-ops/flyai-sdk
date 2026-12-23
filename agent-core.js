@@ -238,18 +238,18 @@ export class Agent {
    *                      { save(blob), load() } (e.g. flyaiBackup(agent), or your own). Optional, but without it a
    *                      vault restored on another device can't sign until the record is brought over.
    */
-  constructor({ privateKey, wallet, phrase, logSeed, agentId, store, backup, account, freshness, rpc = RPC, vault = VAULT, chainId = CHAIN_ID, server = SERVER, relay = RELAY } = {}) {
+  constructor({ privateKey, wallet, phrase, logSeed, agentId, store, backup, account, freshness, legacyVersion = false, rpc = RPC, vault = VAULT, chainId = CHAIN_ID, server = SERVER, relay = RELAY } = {}) {
     this.wallet = wallet ?? (privateKey ? new KeyWallet(privateKey, { rpc, chainId }) : null);
     if (!this.wallet?.address || typeof this.wallet.sendTransaction !== "function") throw new Error("give privateKey, or a wallet with address and sendTransaction");
     this.address = checksum(this.wallet.address);
     this.rpc = new Rpc(rpc);
-    this.#opts = { rpc, vault, chainId, server, relay };
+    this.#opts = { rpc, vault, chainId, server, relay, legacyVersion };
     // account mode (`account: { factory }`): the agent's assets live in its own Quantum Account, not the shared vault
     this.mode = account ? "account" : "vault";
     if (account) {
-      this.accounts = new Accounts({ rpc, chainId, factory: account.factory ?? account });
+      this.accounts = new Accounts({ rpc, chainId, factory: account.factory ?? account, legacyVersion });
       this.vault = new AccountBackend(this.accounts, this.address, this.rpc);
-    } else this.vault = new Vault({ rpc, vault, chainId });
+    } else this.vault = new Vault({ rpc, vault, chainId, legacyVersion });
     if (!store || typeof store.read !== "function" || typeof store.write !== "function") throw new Error("give a store with read(name) and write(name, text)");
     this.store = store;
     this.backup = backup ?? null;

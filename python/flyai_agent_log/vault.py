@@ -1,9 +1,10 @@
 """flyai_agent_log.vault: fly.ai's Quantum Vault on Robinhood Chain from your own code (same as the JavaScript
 package's flyai-agent-log/vault, byte for byte).
 
-The vault holds tokens behind TWO keys: your wallet (it must send the call) AND a post-quantum one-time signature
-(Winternitz over keccak256, the scheme inside XMSS/LMS) from your 24-word quantum phrase. Someone who breaks your
-wallet's ECDSA key still can't take anything out. Same phrase, same keys as the vault page on fly.ai.
+The vault holds tokens behind TWO keys: your wallet (it must send the call) AND a custom hash-based Winternitz
+one-time signature over keccak256 from your 24-word phrase. It is related to one-time signatures used within XMSS/LMS,
+but is not an XMSS/LMS implementation. Someone who breaks your wallet's ECDSA key still can't take anything out.
+Same phrase, same keys as the vault page on fly.ai.
 
     phrase = new_phrase()                                  24 words: keep them secret, they ARE the post-quantum key
     tx     = setup_tx(phrase, owner)                       once, sent from the owner's wallet
@@ -258,9 +259,16 @@ def _words(data: str) -> list[bytes]:
     return [b[i:i + 32] for i in range(0, len(b), 32)]
 
 
+def _is_legacy_version_revert(error: Exception) -> bool:
+    return "execution reverted" in str(error).lower()
+
+
 class Vault:
-    def __init__(self, rpc: str = RPC, vault: str = VAULT, chain_id: int = CHAIN_ID, timeout: float = 30):
-        self.rpc, self.vault, self.chain_id, self.timeout = rpc, vault, chain_id, timeout
+    def __init__(self, rpc: str = RPC, vault: str = VAULT, chain_id: int = CHAIN_ID, timeout: float = 30,
+                 legacy_version: bool = False):
+        if type(legacy_version) is not bool:
+            raise TypeError("legacy_version must be a bool")
+        self.rpc, self.vault, self.chain_id, self.timeout, self.legacy_version = rpc, vault, chain_id, timeout, legacy_version
 
     def _rpc(self, method: str, params: list):
         req = urllib.request.Request(self.rpc, method="POST", headers={"content-type": "application/json", "user-agent": "flyai-agent-log"},
@@ -354,11 +362,14 @@ class Vault:
                 "deadline": dl, "next_key": nxt, "tx": cancel_recovery_tx(owner, dl, sig, nxt, self.vault)}
 
     def version(self) -> int:
-        """The contract's quantumVersion() (1 if it has none). 2 = skipWithdraw, and recovery moves to the next index."""
+        """The contract's quantumVersion(); legacy v1 fallback requires legacy_version=True."""
         try:
-            return int(self._call(_call("quantumVersion()", [])), 16)
-        except Exception:
-            return 1
+            result = self._call(_call("quantumVersion()", []))
+        except Exception as error:
+            if self.legacy_version and _is_legacy_version_revert(error):
+                return 1
+            raise
+        return int(result, 16)
 
     def prepare_recovery(self, new_phrase_words: str, owner: str) -> dict:
         """Lost the phrase: the key of a NEW phrase, and the tx to send from the owner's wallet. On a v2 vault a finished

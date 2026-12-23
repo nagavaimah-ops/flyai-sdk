@@ -34,8 +34,10 @@ export declare function finishRecoveryTx(opts?: { vault?: string }): Tx;
 export declare function cancelRecoveryTx(a: { owner: string; deadline: bigint; sig: Hex[]; nextKey: Hex }, opts?: { vault?: string }): Tx;
 
 export declare class Vault {
-  constructor(opts?: { rpc?: string; vault?: string; chainId?: number });
+  constructor(opts?: { rpc?: string; vault?: string; chainId?: number; legacyVersion?: boolean });
   account(owner: string): Promise<Account>;
+  /** Read quantumVersion(); legacy v1 fallback is available only with legacyVersion: true. */
+  version(): Promise<number>;
   balances(owner: string, tokens?: string[]): Promise<Record<string, bigint>>;
   minFlyaiForOthers(): Promise<bigint>;
   remoteWithdrawDigest(a: { owner: string; tokens: string[]; amounts: bigint[]; to: string; deadline: bigint; nextKey: Hex }): Promise<Hex>;

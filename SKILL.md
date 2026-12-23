@@ -1,14 +1,15 @@
 ---
 name: flyai-agent
-description: Use when an AI agent needs to hold, send, swap or pay tokens or NFTs on Robinhood Chain, with post-quantum protection in fly.ai's Quantum Vault, or to keep a post-quantum signed activity log: setting up fly.ai's Quantum Vault for an agent wallet, depositing, withdrawing, paying an address from the vault, checking balances, or recording and submitting the agent's daily ERC-8547 log. Uses the flyai-agent-log package (npm or PyPI).
+description: Use when an AI agent needs to hold, send, swap or pay tokens or NFTs on Robinhood Chain, with application-level post-quantum signing in fly.ai's Quantum Vault, or to keep a post-quantum signed activity log: setting up fly.ai's Quantum Vault for an agent wallet, depositing, withdrawing, paying an address from the vault, checking balances, or recording and submitting the agent's daily ERC-8547 log. Uses the flyai-agent-log package (npm or PyPI).
 ---
 
 # fly.ai agent: wallet, Quantum Vault and daily log
 
 `flyai-agent-log` gives an agent one object, `Agent`, that sends its own transactions on Robinhood Chain (chain id
 4663). It keeps the agent's tokens in fly.ai's Quantum Vault, where taking anything out needs the agent's wallet AND a
-post-quantum one-time signature from a 24-word phrase. It also writes the agent's daily log, signed with ML-DSA-65 and
-checked by fly.ai's validators (ERC-8547).
+custom hash-based one-time signature from a 24-word phrase. It also writes the agent's daily log, signed with ML-DSA-65
+and checked by fly.ai's validators (ERC-8547). This is application-level protection: it does not make Robinhood Chain
+consensus, transport, or ordinary wallet authorization post-quantum.
 
 ## Install
 
@@ -26,6 +27,9 @@ Both have the same commands and the same state files, so use whichever the proje
    `.flyai-agent/vault-phrase.txt`. Tell the user to back that file up offline: with the wallet it's the only way to
    take tokens out (a lost phrase means a 30-day recovery). Make sure `.flyai-agent/` is in `.gitignore`.
 3. `flyai-agent-log agent status` confirms the address, balances and key index.
+
+For a verified legacy v1 contract without `quantumVersion()`, configure the agent with `legacyVersion: true` in
+JavaScript or `legacy_version=True` in Python. Leave this off by default; a reverted version read otherwise fails closed.
 
 ## Account mode
 

@@ -32,6 +32,7 @@ const unhex = (h) => {
 const cat = (...p) => { const o = new Uint8Array(p.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; };
 const k = (b) => keccak_256(b);
 const MAX = (1n << 256n) - 1n;
+const isLegacyVersionRevert = (error) => /execution reverted/i.test(String(error?.message ?? error));
 function uint(v, bits = 256) {
   const n = BigInt(v);
   if (n < 0n || n > (bits === 256 ? MAX : (1n << BigInt(bits)) - 1n)) throw new Error(`out of range for uint${bits}: ${v}`);
@@ -105,9 +106,10 @@ export const call = {
 
 /** Reads Quantum Accounts and prepares signed calls. */
 export class Accounts {
-  constructor({ rpc = RPC, factory = FACTORY, chainId = CHAIN_ID } = {}) {
+  constructor({ rpc = RPC, factory = FACTORY, chainId = CHAIN_ID, legacyVersion = false } = {}) {
     if (!factory) throw new Error("no Quantum Account factory on this chain yet: pass `factory`");
-    Object.assign(this, { rpc, factory, chainId });
+    if (typeof legacyVersion !== "boolean") throw new TypeError("legacyVersion must be a boolean");
+    Object.assign(this, { rpc, factory, chainId, legacyVersion });
   }
   async #rpc(method, params) {
     const res = await fetch(this.rpc, { method: "POST", headers: { "content-type": "application/json" },
@@ -180,9 +182,15 @@ export class Accounts {
     const sig = this.#signed(account, s, seed, digest, await this.remoteCancelDigest(account, { deadline: dl, nextKey }));
     return { kind: "cancelRecovery", owner, account, index: s.index, key: s.key, digest, deadline: dl, nextKey, tx: accountCancelTx(account, { deadline: dl, sig, nextKey }) };
   }
-  /** The account's quantumVersion() (1 if it has none). 2 = skipExecute, and recovery moves to the next index. */
+  /** The account's quantumVersion(). Legacy v1 fallback requires legacyVersion: true. */
   async version(account) {
-    try { return Number(BigInt(await this.#call(account, selector("quantumVersion()")))); } catch { return 1; }
+    let result;
+    try { result = await this.#call(account, selector("quantumVersion()")); }
+    catch (error) {
+      if (this.legacyVersion && isLegacyVersionRevert(error)) return 1;
+      throw error;
+    }
+    return Number(BigInt(result));
   }
   /** Lost the phrase: a key of a NEW phrase, and the call to start a 30-day recovery from the owner's wallet. On a v2
    *  account a finished recovery moves to the next index (0.14.6, ERC-8499 review), so the key is for index + 1. */
