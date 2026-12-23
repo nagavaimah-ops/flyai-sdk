@@ -3,6 +3,7 @@
 // Chain: see the "Testing on a fork" part of the README.
 import { readFileSync } from "node:fs";
 import { Agent, addressOf, agentTools, checksum, openRecord, recordBackupMessage, rlp, sealRecord, signMessage, signTransaction } from "./agent.js";
+import { runAgent } from "./agent-cli.js";
 
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `  (${detail})` : ""}`); if (!ok) failed++; };
@@ -29,6 +30,17 @@ check("Agent forwards legacyVersion to its vault", agent.vault.legacyVersion ===
   && new Agent({ privateKey: V.cases[0].privateKey, legacyVersion: true, stateDir: ".test-agent-state" }).vault.legacyVersion === true);
 check("Agent forwards legacyVersion to its account", new Agent({ privateKey: V.cases[0].privateKey, legacyVersion: true,
   account: { factory: "0x00000000000000000000000000000000000000f7" }, store: agent.store }).accounts.legacyVersion === true);
+{
+  const originalFromEnv = Agent.fromEnv;
+  let legacyVersion;
+  Agent.fromEnv = (_env, opts) => { legacyVersion = opts.legacyVersion; return { status: async () => ({}) }; };
+  try {
+    await runAgent(["status", "--legacy-version", "false"]);
+    check("agent CLI does not treat the string false as legacy opt-in", legacyVersion === undefined);
+    await runAgent(["status", "--legacy-version"]);
+    check("agent CLI enables legacy mode only for the valueless flag", legacyVersion === true);
+  } finally { Agent.fromEnv = originalFromEnv; }
+}
 let threw = false; try { new Agent({}); } catch { threw = true; }
 check("Agent without a key or wallet throws", threw);
 check("token names", agent.token("flyai") === "0x0088CE7905025c4B5ea1d49aB6179B6aaADB3B9C" && agent.token("ETH") === "0x0000000000000000000000000000000000000000");
@@ -67,11 +79,11 @@ check("account: execute and cancel calldata", executeTx(A.account, { calls: ac, 
     check("explicit legacy account option enables v1 recovery", await new Accounts({ legacyVersion: true }).version(A.account) === 1);
     globalThis.fetch = async () => ({ ok: true, json: async () => ({ result: "0x" + "0".repeat(63) + "2" }) });
     check("account quantumVersion response is preserved", await new Accounts().version(A.account) === 2);
-    for (const malformed of ["0x2", "0x" + "0".repeat(64)]) {
+    for (const malformed of ["0x2", "0x" + "0".repeat(64), "0x" + (BigInt(Number.MAX_SAFE_INTEGER) + 1n).toString(16).padStart(64, "0")]) {
       globalThis.fetch = async () => ({ ok: true, json: async () => ({ result: malformed }) });
       let rejected = false;
       try { await new Accounts({ legacyVersion: true }).version(A.account); } catch { rejected = true; }
-      check("account rejects malformed or zero quantumVersion", rejected);
+      check("account rejects invalid quantumVersion words", rejected);
     }
     globalThis.fetch = async () => { throw new Error("RPC unavailable"); };
     let rejected = false;

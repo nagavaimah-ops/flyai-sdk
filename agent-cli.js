@@ -40,7 +40,7 @@ export async function runAgent(argv) {
   const extra = {};
   if (opt["state-dir"]) extra.stateDir = opt["state-dir"];
   if (opt.rpc) extra.rpc = opt.rpc;
-  if (opt["legacy-version"]) extra.legacyVersion = true;
+  if (opt["legacy-version"] === true) extra.legacyVersion = true;
   const commands = {
     status: (a) => a.status(),
     setup: (a) => a.setupVault(),

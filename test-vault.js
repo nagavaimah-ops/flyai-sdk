@@ -60,11 +60,11 @@ check("case and spaces don't matter", phraseValid("  " + p.toUpperCase().replace
     check("explicit legacy vault option enables v1 recovery", await new Vault({ legacyVersion: true }).version() === 1);
     globalThis.fetch = async () => ({ ok: true, json: async () => ({ result: "0x" + "0".repeat(63) + "2" }) });
     check("vault quantumVersion response is preserved", await new Vault().version() === 2);
-    for (const malformed of ["0x2", "0x" + "0".repeat(64)]) {
+    for (const malformed of ["0x2", "0x" + "0".repeat(64), "0x" + (BigInt(Number.MAX_SAFE_INTEGER) + 1n).toString(16).padStart(64, "0")]) {
       globalThis.fetch = async () => ({ ok: true, json: async () => ({ result: malformed }) });
       let rejected = false;
       try { await new Vault({ legacyVersion: true }).version(); } catch { rejected = true; }
-      check("vault rejects malformed or zero quantumVersion", rejected);
+      check("vault rejects invalid quantumVersion words", rejected);
     }
     globalThis.fetch = async () => ({ ok: false, status: 503, statusText: "Unavailable", json: async () => ({ error: { code: 3, message: "execution reverted" } }) });
     let httpRejected = false;

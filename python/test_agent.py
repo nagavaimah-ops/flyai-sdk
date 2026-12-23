@@ -87,13 +87,13 @@ qa._call = lambda *_: (_ for _ in ()).throw(JsonRpcError("eth_call", {"code": 3,
 check("explicit legacy account option enables v1 recovery", qa.version(AV["account"]) == 1)
 qa._call = lambda *_: "0x" + "0" * 63 + "2"
 check("account quantumVersion response is preserved", qa.version(AV["account"]) == 2)
-for malformed in ("0x2", "0x" + "0" * 64):
+for malformed in ("0x2", "0x" + "0" * 64, "0x" + format((1 << 53), "064x")):
     qa._call = lambda *_m, m=malformed: m
     try:
         qa.version(AV["account"])
-        check("account rejects malformed or zero quantumVersion", False)
+        check("account rejects invalid quantumVersion words", False)
     except ValueError:
-        check("account rejects malformed or zero quantumVersion", True)
+        check("account rejects invalid quantumVersion words", True)
 qa._call = lambda *_: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
 try:
     qa.version(AV["account"])

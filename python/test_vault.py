@@ -74,13 +74,13 @@ v._call = lambda _: (_ for _ in ()).throw(JsonRpcError("eth_call", {"code": 3, "
 check("explicit legacy vault option enables v1 recovery", v.version() == 1)
 v._call = lambda _: "0x" + "0" * 63 + "2"
 check("vault quantumVersion response is preserved", v.version() == 2)
-for malformed in ("0x2", "0x" + "0" * 64):
+for malformed in ("0x2", "0x" + "0" * 64, "0x" + format((1 << 53), "064x")):
     v._call = lambda _=None, m=malformed: m
     try:
         v.version()
-        check("vault rejects malformed or zero quantumVersion", False)
+        check("vault rejects invalid quantumVersion words", False)
     except ValueError:
-        check("vault rejects malformed or zero quantumVersion", True)
+        check("vault rejects invalid quantumVersion words", True)
 v._call = lambda _: (_ for _ in ()).throw(RuntimeError("RPC unavailable"))
 try:
     v.version()
